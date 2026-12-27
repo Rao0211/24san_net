@@ -54,7 +54,7 @@ jobs:
           WORKER: ${{ matrix.i }}
           WANT: ${{ github.event.inputs.workers }}
           LISTEN_MINUTES: ${{ github.event.inputs.listen_minutes }}
-          WORKERS: "512"
+          WORKERS: "2048"
         run: |
           WANT=$(printf '%s' "${WANT:-12}" | tr -cd '0-9')
           WANT=${WANT:-12}
