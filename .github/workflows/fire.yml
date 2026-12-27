@@ -1,0 +1,65 @@
+name: fire
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: "最初の一斉攻撃の秒数（0 なら待機のみ）"
+        required: false
+        default: "60"
+      lead:
+        description: "合図から開始までの待ち秒"
+        required: false
+        default: "150"
+      workers:
+        description: "同時に動かすワーカー数 (1-20)"
+        required: false
+        default: "12"
+      listen_minutes:
+        description: "待機し続ける分数 (最大350)"
+        required: false
+        default: "330"
+  schedule:
+    - cron: "17 */6 * * *"
+
+jobs:
+  clock:
+    runs-on: ubuntu-latest
+    outputs:
+      start: ${{ steps.calc.outputs.start }}
+    steps:
+      - id: calc
+        env:
+          LEAD: ${{ github.event.inputs.lead }}
+        run: |
+          LEAD=$(printf '%s' "${LEAD:-150}" | tr -cd '0-9')
+          LEAD=${LEAD:-150}
+          LEAD=$((10#$LEAD))
+          echo "start=$(( $(date +%s) + LEAD ))" >> "$GITHUB_OUTPUT"
+
+  worker:
+    needs: clock
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        i: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    steps:
+      - uses: actions/checkout@v4
+      - name: worker
+        env:
+          START: ${{ needs.clock.outputs.start }}
+          DURATION: ${{ github.event.inputs.duration }}
+          WORKER: ${{ matrix.i }}
+          WANT: ${{ github.event.inputs.workers }}
+          LISTEN_MINUTES: ${{ github.event.inputs.listen_minutes }}
+          WORKERS: "512"
+        run: |
+          WANT=$(printf '%s' "${WANT:-12}" | tr -cd '0-9')
+          WANT=${WANT:-12}
+          WANT=$((10#$WANT))
+          if [ "$WORKER" -gt "$WANT" ]; then echo "skip worker $WORKER (> $WANT)"; exit 0; fi
+          DURATION=${DURATION:-0}
+          LISTEN_MINUTES=${LISTEN_MINUTES:-330}
+          python3 main.py --gha
