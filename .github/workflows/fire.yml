@@ -12,9 +12,9 @@ on:
         required: false
         default: "150"
       workers:
-        description: "同時に動かすワーカー数 (1-20)"
+        description: "起動するワーカー数 (1-20)"
         required: false
-        default: "12"
+        default: "20"
       listen_minutes:
         description: "待機し続ける分数 (最大350)"
         required: false
@@ -27,15 +27,24 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       start: ${{ steps.calc.outputs.start }}
+      matrix: ${{ steps.calc.outputs.matrix }}
     steps:
       - id: calc
         env:
           LEAD: ${{ github.event.inputs.lead }}
+          WANT: ${{ github.event.inputs.workers }}
         run: |
           LEAD=$(printf '%s' "${LEAD:-150}" | tr -cd '0-9')
           LEAD=${LEAD:-150}
           LEAD=$((10#$LEAD))
           echo "start=$(( $(date +%s) + LEAD ))" >> "$GITHUB_OUTPUT"
+          WANT=$(printf '%s' "${WANT:-20}" | tr -cd '0-9')
+          WANT=${WANT:-20}
+          WANT=$((10#$WANT))
+          if [ "$WANT" -lt 1 ]; then WANT=1; fi
+          if [ "$WANT" -gt 20 ]; then WANT=20; fi
+          LIST=$(seq -s, 1 "$WANT")
+          echo "matrix={\"i\":[$LIST]}" >> "$GITHUB_OUTPUT"
 
   worker:
     needs: clock
@@ -43,8 +52,7 @@ jobs:
     timeout-minutes: 355
     strategy:
       fail-fast: false
-      matrix:
-        i: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+      matrix: ${{ fromJson(needs.clock.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
       - name: worker
@@ -52,14 +60,9 @@ jobs:
           START: ${{ needs.clock.outputs.start }}
           DURATION: ${{ github.event.inputs.duration }}
           WORKER: ${{ matrix.i }}
-          WANT: ${{ github.event.inputs.workers }}
           LISTEN_MINUTES: ${{ github.event.inputs.listen_minutes }}
           WORKERS: "512"
         run: |
-          WANT=$(printf '%s' "${WANT:-12}" | tr -cd '0-9')
-          WANT=${WANT:-12}
-          WANT=$((10#$WANT))
-          if [ "$WORKER" -gt "$WANT" ]; then echo "skip worker $WORKER (> $WANT)"; exit 0; fi
           DURATION=${DURATION:-0}
           LISTEN_MINUTES=${LISTEN_MINUTES:-330}
           python3 main.py --gha
