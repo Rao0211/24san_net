@@ -790,5 +790,3 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
-'@ | Set-Content -Encoding utf8 main.py
-py -c "import ast;ast.parse(open('main.py',encoding='utf-8').read());print('構文OK main.py')"
