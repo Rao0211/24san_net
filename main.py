@@ -22,8 +22,8 @@ import urllib.request
 TOPIC = os.environ.get("TOPIC", "24san-fire-7qx2m9fk")
 STATS_BASE = os.environ.get("STATS_TOPIC", "24san-stat-7qx2m9fk")
 CONTROL = "https://ntfy.sh"
-TARGET_HOST = "nbnbserver.net"
-TARGET_PORT = 25565
+TARGET_HOST = "yahhoi.nuids.jp"
+TARGET_PORT = 28560
 TIMEOUT = 4.0
 STATUS_PROTOCOL = 770
 WORKERS = int(os.environ.get("WORKERS", "512") or "512")
