@@ -1,5 +1,3 @@
-cd D:\24\ddos\github
-@'
 # main.py — TeamACE botnet ワーカー
 #   強化版: http(keep-alive/pipeline/本文読み/UAランダム) / tcp(snd+hold) / udp(burst+rand) / pin(TLS GET保持)
 #   反映は Commit 後に Run workflow し直し。
