@@ -3,6 +3,9 @@
 #   GitHub Actions : python3 main.py --gha   （環境変数 START / DURATION / WORKERS / LISTEN_MINUTES）
 #   ローカル単体    : python3 main.py --now 30
 #   常駐待機        : python3 main.py        （ntfy の合図を待ち続ける）
+#
+# stats は worker ごとに別トピック（STATS_TOPIC-NN）へ送る。
+# 1トピックに集中させると ntfy.sh が HTTP 429 (Too Many Requests) を返すため。
 
 import asyncio
 import json
@@ -13,24 +16,26 @@ import struct
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 
 TOPIC = os.environ.get("TOPIC", "24san-fire-7qx2m9fk")
-STATS_TOPIC = os.environ.get("STATS_TOPIC", "24san-stat-7qx2m9fk")
+STATS_BASE = os.environ.get("STATS_TOPIC", "24san-stat-7qx2m9fk")
 CONTROL = "https://ntfy.sh"
 TARGET_HOST = "24san.org"
 TARGET_PORT = 25565
 TIMEOUT = 4.0
 STATUS_PROTOCOL = 770
 WORKERS = int(os.environ.get("WORKERS", "512") or "512")
-STATS_EVERY = float(os.environ.get("STATS_EVERY", "10") or "10")
+STATS_EVERY = float(os.environ.get("STATS_EVERY", "15") or "15")
 RUN_ID = os.environ.get("GITHUB_RUN_ID", "local")
+WORKER_ENV = os.environ.get("WORKER") or ""
+STATS_TOPIC = (STATS_BASE + "-" + WORKER_ENV.zfill(2)) if WORKER_ENV else STATS_BASE
 
 
 def _fork_name():
-    w = os.environ.get("WORKER")
-    if w:
-        return "gha-" + w.zfill(2)
+    if WORKER_ENV:
+        return "gha-" + WORKER_ENV.zfill(2)
     base = os.environ.get("REPL_SLUG") or os.environ.get("REPL_ID") or socket.gethostname()
     return base[:12] + "/" + str(os.getpid())
 
@@ -104,8 +109,8 @@ def kinds_str(stats, n=4):
     return " ".join("%s=%d" % kv for kv in sorted(stats["kinds"].items(), key=lambda kv: -kv[1])[:n])
 
 
-def publish_stats(phase, elapsed, stats, final=False):
-    """親PCの totals.py 向けに、この worker の集計を ntfy の stats トピックへ送る"""
+def publish_stats(phase, elapsed, stats, final=False, retries=2):
+    """親PCの totals.py 向けに、この worker の集計を ntfy の stats トピックへ送る（429 なら少し待って再試行）"""
     msg = {
         "run": RUN_ID,
         "worker": FORK,
@@ -119,18 +124,27 @@ def publish_stats(phase, elapsed, stats, final=False):
         "final": bool(final),
         "ts": int(time.time()),
     }
-    try:
-        data = json.dumps(msg, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-        req = urllib.request.Request(
-            "%s/%s" % (CONTROL, STATS_TOPIC),
-            data=data,
-            headers={"User-Agent": "24san-worker-stats", "Content-Type": "text/plain; charset=utf-8"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=4) as r:
-            r.read()
-    except Exception as e:
-        log("stats publish失敗: %s" % e)
+    data = json.dumps(msg, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    for attempt in range(retries + 1):
+        try:
+            req = urllib.request.Request(
+                "%s/%s" % (CONTROL, STATS_TOPIC),
+                data=data,
+                headers={"User-Agent": "24san-worker-stats", "Content-Type": "text/plain; charset=utf-8"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5) as r:
+                r.read()
+            return True
+        except urllib.error.HTTPError as e:
+            if e.code == 429 and attempt < retries:
+                time.sleep(1.2 + attempt)
+                continue
+            log("stats publish失敗 (%s): %s" % (phase, e))
+            return False
+        except Exception as e:
+            log("stats publish失敗 (%s): %s" % (phase, e))
+            return False
 
 
 async def ping_once(ip, stats):
@@ -218,6 +232,8 @@ async def strike(start, duration):
     summary("- [%s] 送信 %d / 接続 %d / 成功 %d / 失敗 %d (%.0f 秒)" % (
         FORK, stats["sent"], stats["connected"], stats["ok"], stats["err"], el))
     await asyncio.to_thread(publish_stats, "final", el, stats, True)
+    # 待機に戻ったことを親PCに伝える（合計画面が緑の「準備OK」に戻る）
+    await asyncio.to_thread(publish_stats, "ready", el, stats, False, 1)
 
 
 def watch_control():
